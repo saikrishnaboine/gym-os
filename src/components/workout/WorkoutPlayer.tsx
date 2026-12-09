@@ -2,7 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, Flame, LoaderCircle, Pause, Play, RotateCcw } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Flame,
+  LoaderCircle,
+  Pause,
+  Play,
+  RotateCcw,
+  Weight,
+  X,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +47,18 @@ type SetState = {
   completed: boolean;
 };
 
+function getPlateBreakdown(targetKg: number) {
+  let remainder = Math.max(0, targetKg - 20) / 2;
+  const plateSizes = [25, 20, 15, 10, 5, 2.5, 1.25];
+  const result: { plate: number; count: number }[] = [];
+  for (const plate of plateSizes) {
+    const count = Math.floor((remainder + 0.0001) / plate);
+    if (count > 0) result.push({ plate, count });
+    remainder = Math.round((remainder - count * plate) * 100) / 100;
+  }
+  return result;
+}
+
 export function WorkoutPlayer({
   gymSlug,
   dayIndex,
@@ -50,6 +72,8 @@ export function WorkoutPlayer({
   const [notes, setNotes] = useState("");
   const [restSeconds, setRestSeconds] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
+  const [plateCalculatorOpen, setPlateCalculatorOpen] = useState(false);
+  const [workingWeight, setWorkingWeight] = useState(60);
   const [saving, setSaving] = useState(false);
   const [targets, setTargets] = useState<AutoRegulationResult[]>([]);
   const [saved, setSaved] = useState(false);
@@ -77,16 +101,36 @@ export function WorkoutPlayer({
 
   useEffect(() => {
     if (!timerRunning || restSeconds <= 0) return;
-    const timer = window.setInterval(() => {
-      setRestSeconds((seconds) => {
-        if (seconds <= 1) {
-          setTimerRunning(false);
-          return 0;
+    const timer = window.setTimeout(() => {
+      if (restSeconds > 1) {
+        setRestSeconds((seconds) => Math.max(0, seconds - 1));
+        return;
+      }
+
+      setRestSeconds(0);
+      setTimerRunning(false);
+      try {
+        const AudioContextClass =
+          window.AudioContext ||
+          (window as Window & { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext;
+        if (AudioContextClass) {
+          const context = new AudioContextClass();
+          const oscillator = context.createOscillator();
+          const gain = context.createGain();
+          oscillator.frequency.value = 880;
+          gain.gain.value = 0.08;
+          oscillator.connect(gain);
+          gain.connect(context.destination);
+          oscillator.start();
+          oscillator.stop(context.currentTime + 0.22);
+          oscillator.onended = () => void context.close();
         }
-        return seconds - 1;
-      });
+      } catch {
+        console.error("Web Audio is unavailable for the rest timer chime.");
+      }
     }, 1000);
-    return () => window.clearInterval(timer);
+    return () => window.clearTimeout(timer);
   }, [timerRunning, restSeconds]);
 
   function keyFor(exerciseIndex: number) {
@@ -338,6 +382,14 @@ export function WorkoutPlayer({
           <RotateCcw className="size-4" />
           Reset
         </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setPlateCalculatorOpen(true)}
+        >
+          <Weight className="size-4" />
+          Warm-up & plates
+        </Button>
       </div>
 
       <div className="space-y-4">
@@ -550,6 +602,78 @@ export function WorkoutPlayer({
         )}
         {saved ? "Workout saved" : "Save workout"}
       </Button>
+
+      {plateCalculatorOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setPlateCalculatorOpen(false);
+          }}
+        >
+          <section
+            aria-label="Warm-up ramp and plate calculator"
+            aria-modal="true"
+            className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl"
+            role="dialog"
+          >
+            <div className="mb-5 flex items-center justify-between">
+              <h2 className="text-xl font-bold">Warm-up ramp &amp; plates</h2>
+              <button
+                aria-label="Close plate calculator"
+                className="rounded-full p-2 text-slate-500 hover:bg-slate-100"
+                onClick={() => setPlateCalculatorOpen(false)}
+                type="button"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <p className="mb-4 text-sm leading-6 text-slate-600">
+              Ramp up with smooth, low-fatigue sets. Plate math uses a standard
+              20 kg bar with equal plates on each side.
+            </p>
+            <Label htmlFor="working-weight">Working weight (kg)</Label>
+            <Input
+              className="mt-2"
+              id="working-weight"
+              max="500"
+              min="20"
+              onChange={(event) => setWorkingWeight(Number(event.target.value))}
+              step="2.5"
+              type="number"
+              value={workingWeight}
+            />
+            <div className="mt-4 space-y-2">
+              {[0.4, 0.6, 0.8, 1].map((fraction, index) => (
+                <div
+                  className="flex items-center justify-between rounded-xl bg-slate-50 p-3 text-sm"
+                  key={fraction}
+                >
+                  <span className="font-medium">
+                    {["Ramp 1", "Ramp 2", "Ramp 3", "Working set"][index]} ·{" "}
+                    {Math.round((workingWeight * fraction) / 2.5) * 2.5} kg
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    {["5 reps", "3 reps", "2 reps", "Work sets"][index]}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 rounded-2xl bg-[#e8f3f0] p-4">
+              <p className="font-bold text-[#115e59]">Per side · {workingWeight} kg total</p>
+              <p className="mt-2 text-sm text-[#315d58]">
+                {workingWeight < 20
+                  ? "Use a training bar lighter than 20 kg for this target."
+                  : getPlateBreakdown(workingWeight).length
+                    ? getPlateBreakdown(workingWeight)
+                        .map(({ plate, count }) => `${count} × ${plate} kg`)
+                        .join(" + ")
+                    : "No plates needed — bar only."}
+              </p>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }

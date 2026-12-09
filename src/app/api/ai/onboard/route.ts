@@ -102,7 +102,7 @@ export async function POST(request: Request) {
     gymSlug: undefined,
   });
   const gymSlug =
-    typeof body.gymSlug === "string" ? body.gymSlug : "apex-performance";
+    typeof body.gymSlug === "string" ? body.gymSlug : "axon-fit";
 
   let result: OnboardingResult;
   let source = "fallback";

@@ -1,7 +1,11 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
-import { Dumbbell, ShieldCheck } from "lucide-react";
+import { Dumbbell } from "lucide-react";
 
+import { BrandSwitcher } from "@/components/portal/BrandSwitcher";
+import { StaffAccessButton } from "@/components/portal/StaffAccess";
+import { getGymBrand } from "@/lib/brands";
+import { isSupabaseConfigured } from "@/lib/staff-access";
 import { createClient } from "@/lib/supabase/server";
 
 type PortalLayoutProps = {
@@ -16,14 +20,11 @@ export default async function PortalLayout({
   params,
 }: PortalLayoutProps) {
   const { gymSlug } = await params;
-  let gymName = "Gym Portal";
-  let primaryColor = "#2563eb";
+  const brand = getGymBrand(gymSlug);
+  let gymName = brand.name;
+  let primaryColor = brand.primaryColor;
 
-  if (
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-    (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)
-  ) {
+  if (isSupabaseConfigured()) {
     try {
       const supabase = await createClient();
       const { data, error } = await supabase
@@ -32,50 +33,52 @@ export default async function PortalLayout({
         .eq("slug", gymSlug)
         .maybeSingle();
 
-      if (!error && data) {
+      if (error) {
+        console.error("Could not load club branding:", error.message);
+      } else if (data) {
         gymName = data.name;
         primaryColor = data.primary_color || primaryColor;
       }
-    } catch {
-      // Keep the demo-safe fallback when Supabase is not configured.
+    } catch (error) {
+      console.error("Could not connect to Supabase while loading club branding:", error);
     }
   }
 
   const brandStyle = {
     "--brand-primary": primaryColor,
+    "--brand-primary-soft": `color-mix(in srgb, ${primaryColor} 10%, white)`,
   } as CSSProperties;
 
   return (
     <div
       style={brandStyle}
-      className="min-h-screen bg-slate-50 text-slate-950"
+      className="min-h-screen bg-[#faf9f6] text-slate-950"
     >
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-          <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+          <Link href={`/portal/${gymSlug}`} className="flex min-w-0 items-center gap-3">
             <div
-              className="flex size-9 items-center justify-center rounded-xl text-sm font-bold text-white"
+              className="flex size-9 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white"
               style={{ backgroundColor: "var(--brand-primary)" }}
             >
               {gymName.charAt(0).toUpperCase()}
             </div>
-            <span className="font-semibold">{gymName}</span>
-          </div>
-          <nav className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+            <span className="truncate font-heading text-sm font-bold sm:text-base">{gymName}</span>
+          </Link>
+          <nav className="flex items-center gap-2">
+            <BrandSwitcher currentSlug={gymSlug} />
             <Link
               href={`/portal/${gymSlug}`}
-              className="flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-white hover:text-slate-950"
+              className="flex size-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 sm:w-auto sm:gap-2 sm:px-3"
+              aria-label="Member Portal"
             >
               <Dumbbell className="size-4" />
-              <span className="hidden sm:inline">Member Portal</span>
+              <span className="hidden text-sm font-medium sm:inline">Member</span>
             </Link>
-            <Link
-              href={`/portal/${gymSlug}/admin`}
-              className="flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-white hover:text-slate-950"
-            >
-              <ShieldCheck className="size-4" />
-              <span className="hidden sm:inline">Gym Owner Admin</span>
-            </Link>
+            <StaffAccessButton
+              gymSlug={gymSlug}
+              demoMode={!isSupabaseConfigured()}
+            />
           </nav>
         </div>
       </header>

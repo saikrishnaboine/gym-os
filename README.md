@@ -1,10 +1,8 @@
-# Adaptive AI Gym OS
+# Axon Fit · Adaptive AI Gym OS
 
-Adaptive AI Gym OS is a multi-tenant, B2B2C training operations platform for
-gyms and their members. A gym owner receives a branded member experience and
-retention command center, while members receive AI-hydrated onboarding,
-personalized training plans, live workout logging, and injury-aware exercise
-substitutions.
+Axon Fit is the default white-label experience for this multi-tenant, B2B2C
+training platform. Members get adaptive workouts, nutrition, progress tracking,
+and coach communication; staff get a protected command center for the club.
 
 The demo is designed to work without login or external credentials: Recruiter
 Demo Mode uses httpOnly session cookies and realistic seeded data when Supabase
@@ -14,8 +12,11 @@ or OpenAI configuration is unavailable.
 
 The system separates two audiences behind a gym-specific route:
 
-- `/portal/[gymSlug]` is the member experience.
-- `/portal/[gymSlug]/admin` is the gym owner's command center.
+- `/portal/[gymSlug]` contains Workout & Plates, Diet & Grocery, Progress & PRs,
+  and Book & Coach Chat workspaces.
+- `/portal/[gymSlug]/admin` is the coach and owner command center.
+- Club switching is available for Axon Fit, Kinetic Iron Lab, Valkyrie
+  Athletics, and Custom Brand.
 
 This B2B2C model gives every gym a tenant identity, brand color, members,
 workout plans, logs, memories, and owner-facing risk signals. Supabase enforces
@@ -30,6 +31,13 @@ Core product flows include:
 - Progressive-overload recommendations for every exercise.
 - Pain-aware AI exercise swaps backed by semantic injury memory.
 - Owner retention metrics and personalized AI check-ins.
+- Warm-up ramps, a 20 kg bar plate calculator, a Web Audio rest timer, and RPE
+  logging.
+- Nutrition styles, recipes, food logging, grocery lists, weigh-ins, and lift
+  progression charts.
+- PT/class bookings and a member-to-coach message thread.
+- Staff floor schedules, coach replies, care follow-ups, renewals, and plan
+  editing.
 
 ## Engineering systems
 
@@ -49,7 +57,9 @@ Key safeguards include:
 - Public, read-only tenant lookup for white-label gym pages.
 
 The schema is designed so application behavior and database authorization both
-enforce isolation.
+enforce isolation. Staff pages verify the Supabase session and club role before
+loading admin data. Demo access is available only when Supabase is not
+configured and uses a signed, httpOnly cookie.
 
 ### 2. Structured AI UI hydration
 
@@ -99,7 +109,15 @@ request an immediate joint-friendly substitution. If OpenAI or Supabase is
 unavailable, deterministic embedding and exercise-swap fallbacks keep the demo
 functional.
 
-### 5. Gym owner churn-risk check-ins
+### 5. Staff operations and coach messaging
+
+The staff command center includes today's floor schedule, member-message
+threads, priority care follow-ups, renewal reminders, and a plan/macro editor.
+Messages are persisted in the tenant-scoped `portal_messages` table under RLS.
+Recruiter demo messages sync between the member and staff views in the same
+browser.
+
+### 6. Gym owner churn-risk check-ins
 
 The owner command center combines:
 
@@ -111,7 +129,7 @@ The owner command center combines:
 
 The `owner-checkin` route generates a personalized subject, SMS check-in, and
 coach action note from the member's goal, last workout date, and injury
-memories. Owners can draft and copy each message in one click.
+memories. Staff can draft a personalized check-in in one click.
 
 ## Technology stack
 
@@ -140,17 +158,22 @@ src/app/
     ai/swap-exercise/route.ts              Injury-aware swaps
     ai/owner-checkin/route.ts              Retention check-ins
     workouts/log/route.ts                  Workout persistence
+    portal/messages/route.ts               Role-checked coach inbox
+    portal/staff-access/route.ts           Demo PIN session
+    portal/coach-plan/route.ts              Staff-only plan updates
 
 src/lib/
   ai/schemas.ts                            Zod AI contracts
   ai/memory.ts                             Embedding and memory helpers
   workout-engine/autoregulate.ts           Progressive overload rules
+  brands.ts                                 White-label club themes
   supabase/client.ts                       Browser Supabase client
   supabase/server.ts                       Server Supabase client
 
 supabase/
   migrations/001_init_schema.sql           Database schema and RLS
-  seed.sql                                 Apex Performance Club seed
+  migrations/002_axon_fit_portal.sql       Axon Fit branding and message RLS
+  seed.sql                                 Axon Fit demo tenant
 ```
 
 ## Local setup
@@ -176,6 +199,7 @@ NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 OPENAI_API_KEY=your-openai-api-key
+GYM_OS_DEMO_SECRET=use-a-long-random-secret
 ```
 
 Either Supabase public key variable is supported. The app will use
@@ -183,7 +207,9 @@ Either Supabase public key variable is supported. The app will use
 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
 
 For Recruiter Demo Mode, leave Supabase and OpenAI values unset or use the
-placeholder values. The app remains interactive with deterministic fallbacks.
+placeholder values. `GYM_OS_DEMO_SECRET` is optional in local Recruiter Demo
+Mode; set a unique random value for a deployed demo instance. The app remains
+interactive with deterministic fallbacks.
 
 ### 3. Apply the database migration
 
@@ -202,13 +228,14 @@ supabase migration up
 Alternatively, run the contents of these files in the Supabase SQL editor:
 
 1. `supabase/migrations/001_init_schema.sql`
-2. `supabase/seed.sql`
+2. `supabase/migrations/002_axon_fit_portal.sql`
+3. `supabase/seed.sql`
 
-The seed creates Apex Performance Club:
+The seed creates Axon Fit:
 
-- Name: `Apex Performance Club`
-- Slug: `apex-performance`
-- Primary color: `#2563eb`
+- Name: `Axon Fit`
+- Slug: `axon-fit`
+- Primary color: `#0f766e`
 
 ### 4. Start development
 
@@ -221,27 +248,35 @@ Open `http://localhost:3000`.
 ## Recruiter Demo Mode walkthrough
 
 1. Open `http://localhost:3000`.
-2. Select **Launch Demo Portal**.
-3. Open `/portal/apex-performance/onboarding`.
+2. Select **Enter Axon Fit**.
+3. Use the four member workspaces immediately, or open
+   `/portal/axon-fit/onboarding`.
 4. Complete the 60-second wizard with a goal, training frequency, experience,
    equipment, and optional limitations.
 5. Return to the member portal to see:
    - AI-selected dashboard widgets.
    - Personalized macro targets.
    - A generated weekly workout split.
-   - The Apex Performance Club brand color.
-6. Open any workout day to test live set logging.
+   - The Axon Fit brand color.
+6. Open **Workout & Plates** and choose a training day. Start a session to test
+   live set logging, RPE, the rest timer chime, warm-up ramp, and plate math.
 7. Enter weight, reps, and RPE, complete sets, and observe next-week
    auto-regulation targets.
 8. Enable **Flag joint pain / request swap**, describe a symptom, and select
    **Swap Exercise with AI** to view a safe substitution and rationale.
-9. Open `/portal/apex-performance/admin`.
-10. Review KPI cards and the rich member churn-risk roster.
-11. Draft an AI check-in for an at-risk member and copy the message.
+9. Use **Diet & Grocery**, **Progress & PRs**, and **Book & Coach Chat** to log
+   meals, generate a shopping list, track weigh-ins, book a session, and message
+   the coach.
+10. Select **Staff Portal** and enter PIN `2026` to unlock the demo command
+    center. PIN access is disabled when Supabase is configured.
+11. Review the floor schedule, coach inbox, care cards, renewals, member roster,
+    and plan/macro editor.
 
-Without login, demo state is stored in httpOnly cookies. With Supabase
-configuration and an authenticated user, onboarding, plans, logs, and injury
-memories are persisted against the user's tenant.
+Without Supabase, onboarding and staff access use httpOnly cookies; workspace
+demo activity uses browser storage so member and staff views share a demo
+thread. With Supabase configured, staff routes require an authenticated
+owner/coach membership. Authenticated messages are persisted to the
+tenant-scoped `portal_messages` table under RLS.
 
 ## Validation
 

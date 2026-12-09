@@ -5,7 +5,17 @@ import {
   MemberCheckinPanel,
   type AdminMember,
 } from "@/components/admin/MemberCheckinPanel";
+import { StaffOperationsPanel } from "@/components/admin/StaffOperationsPanel";
+import { StaffPortalGate } from "@/components/portal/StaffAccess";
+import {
+  MemberPortalConfigSchema,
+  MesocyclePlanSchema,
+} from "@/lib/ai/schemas";
 import { createClient } from "@/lib/supabase/server";
+import {
+  isSupabaseConfigured,
+  verifyGymStaffAccess,
+} from "@/lib/staff-access";
 
 type AdminPageProps = {
   params: Promise<{ gymSlug: string }>;
@@ -68,52 +78,79 @@ const demoMembers: AdminMember[] = [
   },
 ];
 
+function getWorkoutAgeInDays(performedAt: string) {
+  return Math.floor(
+    (Date.now() - new Date(performedAt).getTime()) / (1000 * 60 * 60 * 24),
+  );
+}
+
 export const instant = false;
 
 export default async function AdminPage({ params }: AdminPageProps) {
   const { gymSlug } = await params;
-  let members = demoMembers;
+  const access = await verifyGymStaffAccess(gymSlug);
+  if (!access.allowed) {
+    return (
+      <StaffPortalGate
+        gymSlug={gymSlug}
+        mode={access.mode}
+        error={access.error}
+      />
+    );
+  }
 
-  if (
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-    (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)
-  ) {
+  let members = demoMembers;
+  let dataError: string | null = null;
+
+  if (isSupabaseConfigured()) {
     try {
       const supabase = await createClient();
-      const { data: tenant } = await supabase
+      const { data: tenant, error: tenantError } = await supabase
         .from("tenants")
         .select("id")
         .eq("slug", gymSlug)
         .maybeSingle();
 
+      if (tenantError) throw tenantError;
+      if (!tenant) {
+        members = [];
+        dataError = "No club record was found for this route.";
+      }
+
       if (tenant) {
-        const { data: profiles } = await supabase
+        const { data: profiles, error: profilesError } = await supabase
           .from("member_profiles")
           .select("id, user_id, fitness_goal, portal_config")
           .eq("tenant_id", tenant.id);
-        const { data: logs } = await supabase
+        if (profilesError) throw profilesError;
+        const { data: plans, error: plansError } = await supabase
+          .from("workout_plans")
+          .select("user_id, title, schedule_json, created_at")
+          .eq("tenant_id", tenant.id)
+          .order("created_at", { ascending: false });
+        if (plansError) throw plansError;
+        const { data: logs, error: logsError } = await supabase
           .from("workout_logs")
           .select("user_id, performed_at, log_json")
           .eq("tenant_id", tenant.id)
           .order("performed_at", { ascending: false })
           .limit(500);
-        const { data: memories } = await supabase
+        if (logsError) throw logsError;
+        const { data: memories, error: memoriesError } = await supabase
           .from("member_memories")
           .select("user_id, content, metadata")
           .eq("tenant_id", tenant.id)
           .limit(200);
+        if (memoriesError) throw memoriesError;
 
         if (profiles?.length) {
           const realMembers: AdminMember[] = profiles.map((profile, index) => {
             const memberLogs =
               logs?.filter((log) => log.user_id === profile.user_id) ?? [];
             const recentLog = memberLogs[0];
-            const ageMs = recentLog
-              ? new Date("2026-12-09T11:18:31.981Z").getTime() -
-                new Date(recentLog.performed_at).getTime()
-              : 1000 * 60 * 60 * 24 * 30;
-            const ageDays = Math.floor(ageMs / (1000 * 60 * 60 * 24));
+            const ageDays = recentLog
+              ? getWorkoutAgeInDays(recentLog.performed_at)
+              : 30;
             const adherence = Math.min(
               100,
               Math.round((memberLogs.length / 7) * 100),
@@ -140,8 +177,27 @@ export default async function AdminPage({ params }: AdminPageProps) {
             const portalConfig = profile.portal_config as
               | { heroHeadline?: string }
               | null;
+            const parsedConfig = MemberPortalConfigSchema.safeParse(
+              profile.portal_config,
+            );
+            const memberPlan = plans?.find(
+              (workoutPlan) => workoutPlan.user_id === profile.user_id,
+            );
+            const parsedPlan = MesocyclePlanSchema.safeParse(
+              memberPlan?.schedule_json,
+            );
             return {
               id: profile.id,
+              userId: profile.user_id,
+              dailyCalories: parsedConfig.success
+                ? parsedConfig.data.dailyCalories
+                : undefined,
+              proteinGrams: parsedConfig.success
+                ? parsedConfig.data.proteinGrams
+                : undefined,
+              planTitle: parsedPlan.success
+                ? parsedPlan.data.splitName
+                : memberPlan?.title,
               name:
                 portalConfig?.heroHeadline?.match(/Welcome,\s*([^.!]+)/)?.[1] ??
                 `Member ${index + 1}`,
@@ -157,11 +213,15 @@ export default async function AdminPage({ params }: AdminPageProps) {
               injuryMemories,
             };
           });
-          members = [...realMembers, ...demoMembers].slice(0, 8);
+          members = realMembers.slice(0, 8);
+        } else {
+          members = [];
         }
       }
-    } catch {
-      members = demoMembers;
+    } catch (error) {
+      console.error("Could not load staff dashboard data:", error);
+      members = [];
+      dataError = "Live club data could not be loaded. Refresh or contact your administrator.";
     }
   }
 
@@ -213,6 +273,11 @@ export default async function AdminPage({ params }: AdminPageProps) {
         <p className="mt-2 text-sm text-slate-500">
           Member retention, adherence, and AI-assisted coaching overview.
         </p>
+        {dataError && (
+          <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+            {dataError}
+          </p>
+        )}
       </div>
 
       <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -232,6 +297,13 @@ export default async function AdminPage({ params }: AdminPageProps) {
         ))}
       </section>
 
+      <StaffOperationsPanel
+        gymSlug={gymSlug}
+        members={members}
+        supabaseConfigured={isSupabaseConfigured()}
+      />
+
+      <h2 className="mb-4 mt-8 text-xl font-bold">Member health &amp; retention</h2>
       <MemberCheckinPanel gymSlug={gymSlug} members={members} />
     </main>
   );

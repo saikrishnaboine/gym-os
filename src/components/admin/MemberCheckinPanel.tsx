@@ -9,7 +9,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export type AdminMember = {
   id: string;
+  userId?: string;
   name: string;
+  dailyCalories?: number;
+  proteinGrams?: number;
+  planTitle?: string;
   goal: string;
   adherence: number;
   lastWorkoutDate: string;
